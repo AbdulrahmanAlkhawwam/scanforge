@@ -126,3 +126,7 @@ flutter build apk --release
 ```
 
 The tests cover the geometry, file formats, pipeline accuracy and main screens.
+
+## License
+
+Released under the [MIT License](LICENSE).
