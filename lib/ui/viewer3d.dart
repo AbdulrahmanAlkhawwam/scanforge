@@ -214,6 +214,7 @@ class _ScenePainter extends CustomPainter {
           text: label,
           style: const TextStyle(
             color: Colors.black,
+            fontFamily: 'Roboto',
             fontSize: 12,
             fontWeight: FontWeight.w600,
           ),
@@ -463,6 +464,7 @@ class _PlanPainter extends CustomPainter {
           text: label,
           style: const TextStyle(
             color: Colors.indigo,
+            fontFamily: 'Roboto',
             fontSize: 13,
             fontWeight: FontWeight.w600,
             backgroundColor: Color(0xEEF7F5EF),

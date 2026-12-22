@@ -1,70 +1,128 @@
+<div align="center">
+
 # ScanForge
 
-Flutter app that scans rooms and objects with a phone's depth sensor and exports:
+**Turn a phone's depth sensor into a 3D scanner, with measurements that state their own uncertainty.**
 
-| Output | Format | Opens in |
+Scan a room or an object, measure it, and export to AutoCAD, 3ds Max, Blender or CloudCompare.
+
+![Flutter](https://img.shields.io/badge/Flutter-02569B?logo=flutter&logoColor=white)
+![Dart](https://img.shields.io/badge/Dart-0175C2?logo=dart&logoColor=white)
+![Android](https://img.shields.io/badge/Android-ARCore-3DDC84?logo=android&logoColor=white)
+![iOS](https://img.shields.io/badge/iOS-ARKit%20(experimental)-lightgrey?logo=apple)
+
+<img src="docs/screenshots/point_cloud.png" width="30%" alt="Coloured point cloud of a room with its width, length and height">
+<img src="docs/screenshots/mesh.png" width="30%" alt="3D mesh of the room, cut open to show the inside, with a two-point measurement">
+<img src="docs/screenshots/floor_plan.png" width="30%" alt="Floor plan with wall-to-wall dimensions">
+
+</div>
+
+## Features
+
+- **Live scanning:** depth frames are fused into a point cloud and a surface while you move.
+- **Automatic sizes:** width, length and height come straight from the points. Objects are measured along their own direction, so no walls are needed.
+- **Tap to measure:** pick two points; with *Snap to planes*, distances use the fitted surfaces instead of single noisy points.
+- **Floor plan:** walls are detected and drawn from above with their dimensions.
+- **Adjust shape:** crop away the floor, walls or stray points. Sizes and exports follow the crop.
+- **Calibration:** enter a tape-measured length to correct the scale.
+- **Demo mode:** run the whole pipeline on a synthetic room, with no depth sensor.
+
+All processing happens on the device.
+
+## Screenshots
+
+| Scans | New scan | Adjust shape | Export |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/screenshots/home.png" width="200" alt="List of saved scans"> | <img src="docs/screenshots/new_scan.png" width="200" alt="Choosing room or object mode"> | <img src="docs/screenshots/crop.png" width="200" alt="Crop sliders for the three axes"> | <img src="docs/screenshots/export.png" width="200" alt="Export format list"> |
+
+These are the app's own screens showing the built-in synthetic demo room. To regenerate them, run `flutter test tool/screenshots_test.dart`.
+
+## Export formats
+
+| Output | Formats | Opens in |
 |---|---|---|
-| Point cloud | PLY (binary/ASCII), XYZ, PTS | CloudCompare, Autodesk ReCap, MeshLab, 3ds Max |
-| Coloured mesh | OBJ + MTL + PNG texture atlas, PLY mesh, binary STL | 3ds Max, Blender, SketchUp, slicers |
-| CAD drawing | DXF R12 (AC1009): 3DFACE mesh, POINT cloud, floor-plan LINEs, dimension LINE+TEXT, layered | AutoCAD, BricsCAD, LibreCAD |
+| Point cloud | PLY (binary or ASCII), XYZ, PTS | CloudCompare, Autodesk ReCap, MeshLab |
+| Mesh | OBJ + MTL + PNG texture, STL | 3ds Max, Blender, SketchUp, 3D-printing slicers |
+| CAD drawing | DXF R12 with separate layers for mesh, points, floor plan and dimensions | AutoCAD, BricsCAD, LibreCAD |
 
-Every export includes a `*_README.txt` quality report listing each dimension as **value ± 95% interval**.
+Each export includes a quality report that lists every dimension with its 95% interval.
 
-## Accuracy: what it does and doesn't promise
+## Accuracy
 
-No phone scanner measures with zero error. Typical phone LiDAR is accurate to about ±1 cm over a few meters. ScanForge doesn't claim perfection. It does three things instead:
+No phone scanner measures without error. ScanForge reduces the error where it can and reports what remains as a ± value.
 
-1. It removes as much error as possible:
-   - Confidence, range, flying-pixel and grazing-angle filters.
-   - Inverse-variance fusion of many frames.
-   - Statistical outlier removal.
-   - Least-squares plane fitting.
-   - Gravity and wall alignment.
-2. It measures between fitted planes where possible ("Snap to planes"). Wall-to-wall distance then averages thousands of points instead of relying on two noisy ones.
-3. It reports the remaining uncertainty for every length. The noise model is σ(z) = a + b·z², plus a scale/drift term. Calibrating against a tape-measured reference (ruler icon) replaces the default scale uncertainty with a measured one. Several references are averaged.
+Results on the synthetic test room (4.000 × 3.000 m), with simulated sensor noise:
 
-On the synthetic test room (4.000 × 3.000 × 2.600 m, realistic sensor noise), the full pipeline measures **3.9998 m and 2.9998 m**.
+| Simulated sensor | Long side | Short side | Largest error |
+|---|---:|---:|---:|
+| LiDAR | 3.999 m | 2.999 m | 1 mm |
+| ARCore, dense depth | 3.976 m | 2.984 m | 24 mm |
+| ARCore, sparse depth | 3.979 m | 2.984 m | 21 mm |
 
-## Architecture
+> [!IMPORTANT]
+> These are simulation results. Accuracy on real scans has not yet been checked against a tape measure. Calibrate with a known length, and check critical dimensions by hand.
 
-```
-native capture (ARKit LiDAR sceneDepth / ARCore Raw Depth)
-   └─ SFKF binary keyframe: depth f32 + confidence + RGB + intrinsics + pose
-        └─ EventChannel → background isolate (ScanEngine)
-             ├─ unproject + filter            lib/geometry/unproject.dart
-             ├─ voxel fusion (points)         lib/geometry/voxel_fusion.dart
-             └─ TSDF voxel hashing (surface)  lib/geometry/tsdf.dart
-        Finish → outliers → RANSAC planes → alignment → surface-nets mesh → floor plan
-             └─ viewer / measure / calibrate / export (isolate)
-```
+## Getting started
 
-- `lib/core`: data types and the keyframe codec. This is the channel protocol; it must match `KeyframeEncoder.kt` and `AppDelegate.swift`.
-- `lib/geometry`: all math, in pure Dart and unit-tested.
-- `lib/export`: PLY, XYZ, PTS, OBJ, STL, DXF and PNG writers, the texture atlas, and the export service.
-- `lib/capture`: the native channel client and the synthetic demo source (ray-cast room).
-- `lib/ui`: home, scan, viewer (3D orbit, tap-to-measure, plan view), calibration and export screens.
-- `android/.../ArCoreController.kt`: ARCore session, GL camera preview, keyframe gating and depth/colour extraction.
-- `ios/Runner/AppDelegate.swift`: the ARKit plugin (ScanForgePlugin, ARCaptureSession, ARSCNView preview).
-
-## Device requirements
-
-- iOS: iPhone or iPad Pro with LiDAR, iOS 15+.
-- Android: an ARCore device with Depth API support, minSdk 24. The ARCore install is requested automatically.
-- Any device: **Demo mode** runs the whole pipeline on a synthetic room.
-
-## Build and test
+You need the [Flutter SDK](https://docs.flutter.dev/get-started/install) with Dart 3.13.7 or later.
 
 ```bash
+git clone https://github.com/AbdulrahmanAlkhawwam/scanforge.git
+cd scanforge
 flutter pub get
-flutter test            # 90 tests: math, exporters, TSDF, pipeline accuracy, widgets
-flutter build apk       # Android
-flutter build ios       # needs macOS + Xcode
+flutter run --release
 ```
 
-## Status
+| Platform | Requirements | Status |
+|---|---|---|
+| Android | Android 7.0 (API 24) or later, and an [ARCore device with Depth API support](https://developers.google.com/ar/devices) | Runs on a physical phone |
+| iOS | iOS 15 or later, and an iPhone or iPad with LiDAR | Experimental: the native code has not been compiled yet |
 
-- Verified here (Linux): the Dart code analyzes clean; all tests pass; the Android debug APK builds (Kotlin compiles).
-- Not yet verified:
-  - The Swift code has not been compiled, because there is no Xcode on Linux.
-  - Neither native path has been run on a physical device.
-- Do this first on real hardware: scan a room, tape-measure two walls, calibrate with one and check the other.
+### Scanning tips
+
+1. Choose **Room / building** or **Object**.
+2. Move slowly and keep the target in range: up to about 4 m for rooms, 1.5 m for objects.
+3. For a room, cover the walls, floor and ceiling. For an object, circle it at 30–60 cm.
+4. Tap **Finish**, then calibrate with one length you have measured by hand.
+
+## How it works
+
+```mermaid
+flowchart TD
+    A["Camera and depth<br/>ARCore / ARKit"] --> B["Filter unreliable depth"]
+    B --> C["Point fusion"]
+    B --> D["Surface fusion (TSDF)"]
+    C --> E["Remove stray points"]
+    E --> F["Find floor, walls and ceiling"]
+    F --> G["Align to gravity and walls"]
+    G --> H["Sizes and floor plan"]
+    D --> I["3D mesh"]
+    G --> I
+    H --> J["View, measure, export"]
+    I --> J
+```
+
+Fusion and reconstruction are written in pure Dart and run in a background isolate. Only camera capture and the live preview are native.
+
+| Path | Contents |
+|---|---|
+| `lib/capture` | Native capture client and the synthetic demo source |
+| `lib/core` | Data types and the keyframe format shared with native code |
+| `lib/geometry` | Fusion, plane detection, meshing, measurement, calibration |
+| `lib/pipeline` | Scan engine and its background worker |
+| `lib/export` | File writers and texture atlas |
+| `lib/storage` | Saved scans |
+| `lib/ui` | Home, scan and viewer screens |
+| `android`, `ios` | ARCore (Kotlin) and ARKit (Swift) capture |
+
+The keyframe format is defined in three places that must stay in step: `lib/core/keyframe.dart`, `KeyframeEncoder.kt` and `AppDelegate.swift`.
+
+## Development
+
+```bash
+flutter analyze
+flutter test
+flutter build apk --release
+```
+
+The tests cover the geometry, file formats, pipeline accuracy and main screens.
